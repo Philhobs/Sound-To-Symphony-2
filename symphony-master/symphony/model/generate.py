@@ -1,30 +1,37 @@
 import tensorflow as tf
 import numpy as np
 
+
 def predict_next_note(
     notes: np.ndarray,
     model: tf.keras.Model,
-    temperature: float = 1.0) -> tuple[int, float, float]:
-  """Generates a note as a tuple of (pitch, step, duration), using a trained sequence model."""
+    temperature: float = 1.0,
+) -> tuple[int, float, float, int]:
+    """Generate the next note as (pitch, step, duration, velocity).
 
-  assert temperature > 0
+    Args:
+        notes: Input sequence of shape (seq_length, 4) — normalized
+               [pitch, step, duration, velocity].
+        model: Trained Keras model with pitch/step/duration/velocity outputs.
+        temperature: Sampling temperature for pitch. Higher = more random.
 
-  # Add batch dimension
-  inputs = tf.expand_dims(notes, 0)
+    Returns:
+        Tuple of (pitch, step, duration, velocity) in raw (unnormalized) space.
+    """
+    assert temperature > 0
 
-  predictions = model.predict(inputs)
-  pitch_logits = predictions['pitch']
-  step = predictions['step']
-  duration = predictions['duration']
+    inputs = tf.expand_dims(notes, 0)
+    predictions = model.predict(inputs, verbose=0)
 
-  pitch_logits /= temperature
-  pitch = tf.random.categorical(pitch_logits, num_samples=1)
-  pitch = tf.squeeze(pitch, axis=-1)
-  duration = tf.squeeze(duration, axis=-1)
-  step = tf.squeeze(step, axis=-1)
+    pitch_logits = predictions['pitch'] / temperature
+    pitch = tf.squeeze(tf.random.categorical(pitch_logits, num_samples=1), axis=-1)
 
-  # `step` and `duration` values should be non-negative
-  step = tf.maximum(0, step)
-  duration = tf.maximum(0, duration)
+    step = tf.maximum(0.0, tf.squeeze(predictions['step'], axis=-1))
+    duration = tf.maximum(0.0, tf.squeeze(predictions['duration'], axis=-1))
+    # Clamp velocity to valid MIDI range [1, 127]
+    velocity = tf.cast(
+        tf.clip_by_value(tf.squeeze(predictions['velocity'], axis=-1), 1, 127),
+        tf.int32,
+    )
 
-  return int(pitch), float(step), float(duration)
+    return int(pitch), float(step), float(duration), int(velocity)

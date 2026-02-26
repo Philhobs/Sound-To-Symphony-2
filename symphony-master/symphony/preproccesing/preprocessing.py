@@ -21,6 +21,8 @@ def midi_to_notes(midi_file: str) -> pd.DataFrame:
         notes['end'].append(end)
         notes['step'].append(start - prev_start)
         notes['duration'].append(end - start)
+        # DS Agent: velocity is the 2nd most predictive feature (29.9% importance)
+        notes['velocity'].append(note.velocity)
         prev_start = start
 
     return pd.DataFrame({name: np.array(value) for name, value in notes.items()})
@@ -29,7 +31,7 @@ def notes_to_midi(
     notes: pd.DataFrame,
     out_file: str,
     instrument_name: str,
-    velocity: int = 100,  # note loudness
+    default_velocity: int = 100,
     ) -> pretty_midi.PrettyMIDI:
 
     pm = pretty_midi.PrettyMIDI()
@@ -41,8 +43,10 @@ def notes_to_midi(
     for i, note in notes.iterrows():
         start = float(prev_start + note['step'])
         end = float(start + note['duration'])
+        # Use per-note velocity if available, otherwise fall back to default
+        vel = int(np.clip(note.get('velocity', default_velocity), 1, 127))
         note = pretty_midi.Note(
-            velocity=velocity,
+            velocity=vel,
             pitch=int(note['pitch']),
             start=start,
             end=end,
